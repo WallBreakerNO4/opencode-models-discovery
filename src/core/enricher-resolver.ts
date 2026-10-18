@@ -71,6 +71,7 @@ export async function resolveModelInfoEnricher(
 
   if (
     format === ModelInfoFormat.Bifrost ||
+    format === ModelInfoFormat.Inline ||
     format === ModelInfoFormat.VLLM ||
     format === ModelInfoFormat.LlamaSwap ||
     format === ModelInfoFormat.OmniRoute

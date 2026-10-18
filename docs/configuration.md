@@ -101,7 +101,7 @@ Each provider can configure discovery behavior through `provider.<name>.options.
 | `provider.<name>.options.modelsDiscovery.endpoint` | `string` | Provider-specific models endpoint as an origin-relative path beginning with `/`. Defaults to `/v1/models` |
 | `provider.<name>.options.modelsDiscovery.timeoutMs` | positive finite `number` | Per-request timeout for the provider's models and provider-specific metadata endpoints. Defaults to `3000` |
 | `provider.<name>.options.modelsDiscovery.modelInfoEndpoint` | `string` | Override a format-specific metadata endpoint as an origin-relative path or complete URL. Defaults to `/v1/model/info` for `"litellm"` and `/api/v1/models` for `"lmstudio"`; for `"aiproxy"`, it overrides the models.dev fallback URL |
-| `provider.<name>.options.modelsDiscovery.modelInfoFormat` | `string` | Model info response format. Currently supports `"aiproxy"`, `"bifrost"`, `"litellm"`, `"models.dev"`, `"vllm"`, `"lmstudio"`, `"llama-swap"`, and `"omniroute"` |
+| `provider.<name>.options.modelsDiscovery.modelInfoFormat` | `string` | Model info response format. Currently supports `"aiproxy"`, `"bifrost"`, `"inline"`, `"litellm"`, `"models.dev"`, `"vllm"`, `"lmstudio"`, `"llama-swap"`, and `"omniroute"` |
 | `provider.<name>.options.modelsDiscovery.filterNonChat` | `boolean` | When model info is available, skip models whose `model_info.mode` is not `chat`. Defaults to `true` |
 | `provider.<name>.options.modelsDiscovery.models.includeRegex` | `string[]` | Shortcut regex allow-list for discovered model ids only |
 | `provider.<name>.options.modelsDiscovery.models.excludeRegex` | `string[]` | Shortcut regex deny-list for discovered model ids only |
@@ -339,12 +339,13 @@ Community provider examples live in [`docs/config_example/`](config_example/).
 
 The generic OpenAI-compatible `/v1/models` endpoint only guarantees a small model list shape. Extra metadata such as context limits, tool calling, reasoning, image input, or structured output is provider-specific, so metadata enrichment is opt-in.
 
-The plugin currently supports eight model info formats:
+The plugin currently supports nine model info formats:
 
 | Format | Source | Requires `modelInfoEndpoint` | Notes |
 |--------|--------|------------------------------|-------|
 | `"aiproxy"` | AIProxy's discovered `/models` entries plus models.dev | No | Maps inline AIProxy limits, pricing, and declared effort tiers; models.dev supplies general metadata |
 | `"bifrost"` | Fields in Bifrost's `/v1/models` response | No | Reads Bifrost inline limits, modalities, and base pricing when present |
+| `"inline"` | Fields in the provider's `/v1/models` response | No | Reads inline gateway limits, modalities, capabilities, and reasoning-effort tiers when present |
 | `"litellm"` | Provider-specific model info endpoint | No | Uses `/v1/model/info` by default; set `modelInfoEndpoint` to override it |
 | `"models.dev"` | `https://models.dev/models.json` | No | Uses the public models.dev metadata index |
 | `"vllm"` | Fields in the provider's `/v1/models` response | No | Reads vLLM-style `max_model_len` when present |
@@ -461,6 +462,34 @@ For each discovered model, the plugin maps `context_length`, `max_input_tokens`,
 When OmniRoute advertises service-tier metadata through `capabilities.service_tiers`, `service_tiers`, or `additional_speed_tiers`, supported tiers become OpenCode variants with request-body overlays. `priority` and `fast` are normalized to a `fast` variant that sends `service_tier: "fast"`; `flex` becomes a `flex` variant. Reasoning-effort variants remain available alongside service-tier variants. Missing or malformed metadata is left unset.
 
 This format is intentionally explicit because these fields are OmniRoute extensions to the generic OpenAI-compatible model-list response. For the most complete OmniRoute integration, including dynamic provider support, use OmniRoute's official `@omniroute/opencode-plugin`.
+
+### Inline Gateway Metadata
+
+Use `modelInfoFormat: "inline"` for gateways that enrich their `/v1/models` response with capability metadata beyond the minimal OpenAI shape. It reads inline metadata from the same `/v1/models` response and does not make another metadata request.
+
+```json
+{
+  "plugin": ["opencode-models-discovery"],
+  "provider": {
+    "gateway-custom": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Gateway Custom",
+      "options": {
+        "baseURL": "http://gateway.example.internal:8788/v1",
+        "modelsDiscovery": {
+          "enabled": true,
+          "modelInfoFormat": "inline"
+        }
+      },
+      "models": {}
+    }
+  }
+}
+```
+
+For each discovered model, the plugin maps `context_length`, `max_input_tokens`, and `max_output_tokens` (falling back to `max_completion_tokens` when the former is missing or invalid) to `limit.context`, `limit.input`, and `limit.output` when context is present. It maps `input_modalities` and `output_modalities` to lower-case OpenCode modalities, translating `speech` to `audio` and ignoring unsupported values. When no valid input modalities are reported, `capabilities.vision: true` enables `text` and `image` input. It maps `capabilities.tool_calls` (falling back to `supports_tool_calls`) to tool calling and `capabilities.reasoning` (falling back to `supports_reasoning`) to reasoning; boolean values are used as declared, and non-boolean values are ignored.
+
+Each entry in `reasoning_efforts` becomes an OpenCode variant with the same `reasoningEffort` value, so models advertising `["low", "high", "max"]` expose `low`, `high`, and `max` variants. A gateway that pins a model to a single effort can advertise it with `reasoning_fixed_effort` instead, which produces exactly one variant. Effort values are trimmed and lower-cased but otherwise forwarded as declared, including gateway-specific tiers outside OpenAI's `none`–`max` range, because the declaring gateway also receives them back. A present `reasoning_efforts` list is authoritative, including an empty or unrecognized-only list: the plugin adds no variants in that case and will not fall back to default low/medium/high tiers. `reasoning_default_effort` is not mapped because OpenCode model variants carry no default marker. Missing or malformed metadata is left unset.
 
 ### Bifrost Model Info
 

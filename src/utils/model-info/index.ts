@@ -1,4 +1,5 @@
 import { createBifrostEnricher } from './bifrost'
+import { createInlineEnricher } from './inline'
 import { createLiteLLMEnricher } from './litellm'
 import { createLMStudioEnricher } from './lmstudio'
 import { createLlamaSwapEnricher } from './llamaswap'
@@ -14,6 +15,7 @@ type ModelEnricherFactory = (data: unknown, options?: ModelEnrichmentContext) =>
 const MODEL_ENRICHERS: Partial<Record<ModelInfoFormat, ModelEnricherFactory>> = {
   [ModelInfoFormat.ModelsDev]: (data) => createModelsDevEnricher(data),
   [ModelInfoFormat.Bifrost]: (data) => createBifrostEnricher(data),
+  [ModelInfoFormat.Inline]: (data) => createInlineEnricher(data),
   [ModelInfoFormat.VLLM]: (data) => createVLLMEnricher(data),
   [ModelInfoFormat.LlamaSwap]: (data) => createLlamaSwapEnricher(data),
   [ModelInfoFormat.OmniRoute]: (data) => createOmniRouteEnricher(data),

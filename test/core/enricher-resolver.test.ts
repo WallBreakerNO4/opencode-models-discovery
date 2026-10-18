@@ -22,6 +22,29 @@ describe('shared enricher resolver', () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
+  it('resolves the inline gateway-metadata format without any network requests', async () => {
+    const fetcher = vi.fn()
+    const enricher = await resolveModelInfoEnricher(
+      { baseURL: 'http://192.168.10.51:8788', fetcher },
+      { format: ModelInfoFormat.Inline },
+    )
+    expect(enricher).toBeDefined()
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(enricher?.enrich({
+      id: 'deepseek-v4.1-flash',
+      context_length: 1000000,
+      max_output_tokens: 128000,
+      reasoning_efforts: ['low', 'high', 'max'],
+    }, { filterNonChat: true })).toMatchObject({
+      limit: { context: 1000000, output: 128000 },
+      variants: {
+        low: { reasoningEffort: 'low' },
+        high: { reasoningEffort: 'high' },
+        max: { reasoningEffort: 'max' },
+      },
+    })
+  })
+
   it('resolves remote LiteLLM format with authentication and timeout', async () => {
     const fetcher = vi.fn().mockResolvedValue({
       ok: true,
